@@ -5,3 +5,9 @@ node_modules/
 # Локальные рабочие файлы
 assignment.pdf
 context.txt
+
+# Amvera tooling
+.amvera-token
+amvera-openapi.json
+tariffs.json
+bin/
