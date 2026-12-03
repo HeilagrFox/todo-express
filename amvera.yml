@@ -2,7 +2,7 @@ meta:
   environment: node
   toolchain:
     name: npm
-    version: 24
+    version: 22
 run:
   command: npm start
   containerPort: 3000
