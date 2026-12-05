@@ -1,20 +1,13 @@
 {
   "name": "todo-express",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "directories": {
-    "test": "test"
-  },
-  "scripts": {
-    "test": "node --test",
-    "start": "node --env-file-if-exists=.env src/server.js"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "description": "Список дел на Express и PostgreSQL",
   "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test"
+  },
   "dependencies": {
     "express": "^5.3.0",
     "pg": "^8.23.1"

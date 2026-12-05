@@ -1,7 +1,8 @@
 const express = require('express');
-const fields = 'id, owner_login AS "ownerLogin", title, done, run_id AS "runId", created_at AS "createdAt"';
+const { randomUUID } = require('node:crypto');
 const validRun = x => typeof x === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const fail = (res, code, error) => res.status(code).json({error});
+const mapRow = r => ({id: r.id, ownerLogin: r.owner_login, title: r.title, done: r.done, runId: r.run_id, createdAt: new Date(r.created_at).toISOString()});
 function createApp({db, login, fullName, token}) {
   const app = express();
   app.enable('strict routing');
@@ -21,17 +22,32 @@ function createApp({db, login, fullName, token}) {
     if ((post && !validRun(b.runId)) || (Object.hasOwn(b,'done') && typeof b.done!=='boolean')) return fail(res,400,'Неверное значение');
     next();
   }
-  app.post('/api/tasks/', validate, async ({body:b},res) => res.status(201).json((await db.query(`INSERT INTO tasks(owner_login,title,run_id) VALUES ($1,$2,$3) RETURNING ${fields}`,[login,b.title,b.runId])).rows[0]));
+  // Запрос к БД с единой обработкой сбоя: 503 только при ошибке PostgreSQL.
+  const query = (res, text, params) => db.query(text, params).catch(err => {
+    console.error('Ошибка PostgreSQL:', err.message);
+    fail(res,503,'Ошибка доступа к БД');
+    return null;
+  });
+  // Сервер сам задаёт id, owner_login, done=false и created_at.
+  app.post('/api/tasks/', validate, async ({body:b},res) => {
+    const r = await query(res,'INSERT INTO tasks(id,owner_login,title,done,run_id,created_at) VALUES ($1,$2,$3,false,$4,$5) RETURNING *',[randomUUID(),login,b.title,b.runId,new Date()]);
+    if (r) res.status(201).json(mapRow(r.rows[0]));
+  });
   app.get('/api/tasks/', async (req,res) => {
     if (!validRun(req.query.runId)) return fail(res,400,'Нужен корректный runId');
-    res.json((await db.query(`SELECT ${fields} FROM tasks WHERE owner_login=$1 AND run_id=$2 ORDER BY created_at,id`,[login,req.query.runId])).rows);
+    const r = await query(res,'SELECT * FROM tasks WHERE owner_login=$1 AND run_id=$2 ORDER BY created_at,id',[login,req.query.runId]);
+    if (r) res.json(r.rows.map(mapRow));
   });
-  function one(res,result) {return result.rowCount ? res.json(result.rows[0]) : fail(res,404,'Дело не найдено');}
-  app.get('/api/tasks/:id/',async (req,res) => one(res,await db.query(`SELECT ${fields} FROM tasks WHERE owner_login=$1 AND id=$2`,[login,req.params.id])));
-  app.patch('/api/tasks/:id/',validate,async (req,res) => one(res,await db.query(`UPDATE tasks SET title=coalesce($3,title),done=coalesce($4,done) WHERE owner_login=$1 AND id=$2 RETURNING ${fields}`,[login,req.params.id,req.body.title,req.body.done])));
-  app.delete('/api/tasks/:id/',async (req,res) => (await db.query('DELETE FROM tasks WHERE owner_login=$1 AND id=$2',[login,req.params.id])).rowCount ? res.status(204).end() : fail(res,404,'Дело не найдено'));
+  function one(res,r) { if (!r) return; return r.rowCount ? res.json(mapRow(r.rows[0])) : fail(res,404,'Дело не найдено'); }
+  app.get('/api/tasks/:id/', async (req,res) => one(res,await query(res,'SELECT * FROM tasks WHERE owner_login=$1 AND id=$2',[login,req.params.id])));
+  app.patch('/api/tasks/:id/', validate, async (req,res) => one(res,await query(res,'UPDATE tasks SET title=coalesce($3,title),done=coalesce($4,done) WHERE owner_login=$1 AND id=$2 RETURNING *',[login,req.params.id,req.body.title,req.body.done])));
+  app.delete('/api/tasks/:id/', async (req,res) => {
+    const r = await query(res,'DELETE FROM tasks WHERE owner_login=$1 AND id=$2',[login,req.params.id]);
+    if (r) r.rowCount ? res.status(204).end() : fail(res,404,'Дело не найдено');
+  });
   app.use('/api', (_,res) => fail(res,404,'Маршрут не найден'));
-  app.use((err,req,res,next) => err.status && err.status<500 ? fail(res,400,'Некорректный запрос') : fail(res,503,'Ошибка доступа к БД'));
+  // Ошибки парсинга запроса (битый JSON и т.п.) — 400, непредвиденные — 500.
+  app.use((err,req,res,next) => err.status && err.status<500 ? fail(res,400,'Некорректный запрос') : (console.error('Внутренняя ошибка:',err.message), fail(res,500,'Внутренняя ошибка сервера')));
   return app;
 }
 module.exports={createApp};

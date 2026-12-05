@@ -8,6 +8,7 @@ db.on('error',()=>console.error('Потеряно свободное соеди�
 async function start() {
   await db.query('SELECT id FROM public.tasks LIMIT 0');
   const port = Number(process.env.PORT || 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Некорректный PORT');
   const host = process.env.HOST || '0.0.0.0';
   createApp({db,login:process.env.MOODLE_LOGIN,fullName:process.env.FULL_NAME,token:process.env.API_TOKEN})
     .listen(port,host,()=>console.log(`PostgreSQL OK; Express: http://${host}:${port}/login/`));
